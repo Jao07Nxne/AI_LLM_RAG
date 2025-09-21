@@ -5,3 +5,4 @@ chromadb
 PyPDF2
 tqdm
 python-multipart
+langchain-community
