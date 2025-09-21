@@ -42,7 +42,7 @@ def embedding_storing(model_name, split, create_new_vs, existing_vector_store, n
     if create_new_vs is not None:
         # Load embeddings instructor
         instructor_embeddings = HuggingFaceInstructEmbeddings(
-            model_name=model_name, model_kwargs={"device":"cuda"}
+            model_name=model_name, model_kwargs={"device":"cpu"}
         )
 
         # Implement embeddings
@@ -70,7 +70,7 @@ def prepare_rag_llm(
 ):
     # Load embeddings instructor
     instructor_embeddings = HuggingFaceInstructEmbeddings(
-        model_name=instruct_embeddings, model_kwargs={"device":"cuda"}
+        model_name=instruct_embeddings, model_kwargs={"device":"cpu"}
     )
 
     # Load db

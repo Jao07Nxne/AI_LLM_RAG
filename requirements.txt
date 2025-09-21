@@ -7,3 +7,4 @@ tqdm
 python-multipart
 langchain-community
 pypdf
+InstructorEmbedding
