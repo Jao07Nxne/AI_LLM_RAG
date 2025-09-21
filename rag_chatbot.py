@@ -2,83 +2,96 @@ import streamlit as st
 import os
 from pages.backend import rag_functions
 
-
+st.set_page_config(page_title="RAG Chatbot", page_icon="💬", layout="wide")
 st.title("RAG Chatbot")
 
-# Setting the LLM
-with st.expander("Setting the LLM"):
-    st.markdown("This page is used to have a chat with the uploaded documents")
-    with st.form("setting"):
-        row_1 = st.columns(3)
-        with row_1[0]:
-            token = st.text_input("Hugging Face Token", type="password")
-
-        with row_1[1]:
-            llm_model = st.text_input("LLM model", value="tiiuae/falcon-7b-instruct")
-
-        with row_1[2]:
-            instruct_embeddings = st.text_input("Instruct Embeddings", value="hkunlp/instructor-xl")
-
-        row_2 = st.columns(3)
-        with row_2[0]:
-            vector_store_list = os.listdir("vector store/")
-            default_choice = (
-                vector_store_list.index('naruto_snake')
-                if 'naruto_snake' in vector_store_list
-                else 0
-            )
-            existing_vector_store = st.selectbox("Vector Store", vector_store_list, default_choice)
-        
-        with row_2[1]:
-            temperature = st.number_input("Temperature", value=1.0, step=0.1)
-
-        with row_2[2]:
-            max_length = st.number_input("Maximum character length", value=300, step=1)
-
-        create_chatbot = st.form_submit_button("Create chatbot")
-
-
-# Prepare the LLM model
+# -------- Session init --------
 if "conversation" not in st.session_state:
     st.session_state.conversation = None
-
-if token:
-    st.session_state.conversation = rag_functions.prepare_rag_llm(
-        token, llm_model, instruct_embeddings, existing_vector_store, temperature, max_length
-    )
-
-# Chat history
 if "history" not in st.session_state:
     st.session_state.history = []
-
-# Source documents
 if "source" not in st.session_state:
     st.session_state.source = []
 
-# Display chats
-for message in st.session_state.history:
-    with st.chat_message(message["role"]):
-        st.markdown(message["content"])
+# -------- Setting form --------
+with st.expander("Setting the LLM", expanded=True):
+    st.markdown("This page is used to have a chat with the uploaded documents")
+    with st.form("setting"):
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            token = st.text_input("Hugging Face Token (not used for local)", type="password")
+        with c2:
+            llm_model = st.text_input("LLM model", value="Qwen/Qwen2.5-1.5B-Instruct")
+        with c3:
+            instruct_embeddings = st.text_input("Instruct Embeddings", value="hkunlp/instructor-xl")
 
-# Ask a question
-if question := st.chat_input("Ask a question"):
-    # Append user question to history
+        c4, c5, c6 = st.columns(3)
+        with c4:
+            os.makedirs("vector store", exist_ok=True)
+            vs_list = os.listdir("vector store")
+            if not vs_list:
+                st.warning("No vector store found. Go to 'Document embedding' page to create one.")
+            default_idx = vs_list.index("naruto_snake") if "naruto_snake" in vs_list else 0 if vs_list else 0
+            vector_store = st.selectbox("Vector Store", vs_list if vs_list else ["(empty)"], index=default_idx if vs_list else 0)
+        with c5:
+            temperature = st.number_input("Temperature", value=1.0, step=0.1)
+        with c6:
+            max_length = st.number_input("Maximum character length", value=128, step=1, min_value=16, max_value=2048)
+
+        create_chatbot = st.form_submit_button("Create chatbot")
+
+# -------- Create chatbot when button pressed (local LLM) --------
+if create_chatbot:
+    if not os.path.exists(os.path.join("vector store", vector_store)):
+        st.error("Vector store not found. Please create it in the 'Document embedding' page.")
+    else:
+        try:
+            st.session_state.conversation = rag_functions.prepare_rag_llm(
+                token_unused=None,                        # ไม่ใช้แล้วสำหรับ local
+                llm_model=llm_model,
+                instruct_embeddings=instruct_embeddings,
+                vector_store_name=vector_store,
+                temperature=temperature,
+                max_length=max_length,
+            )
+            st.success("Chatbot is ready! You can start asking questions below.")
+        except Exception as e:
+            st.error(f"Failed to create chatbot: {e}")
+
+
+# -------- Show chat history --------
+# แสดงเฉพาะฝั่ง UI ด้วย dict, backend ใช้ tuple
+for msg in st.session_state.history:
+    if isinstance(msg, dict) and "role" in msg and "content" in msg:
+        with st.chat_message(msg["role"]):
+            st.write(msg["content"])
+
+# -------- Chat input --------
+
+question = st.chat_input("Ask a question")
+if question:
+    # show user message (UI)
     st.session_state.history.append({"role": "user", "content": question})
-    # Add user question
     with st.chat_message("user"):
-        st.markdown(question)
+        st.write(question)
 
-    # Answer the question
-    answer, doc_source = rag_functions.generate_answer(question, token)
+    # generate answer (ฟังก์ชันจะเตือนเองถ้ายังไม่ได้ create)
+    answer, src = rag_functions.generate_answer(question, _token_unused:=None)
     with st.chat_message("assistant"):
         st.write(answer)
-    # Append assistant answer to history
+
     st.session_state.history.append({"role": "assistant", "content": answer})
+    st.session_state.source.append({"question": question, "answer": answer, "document": src})
 
-    # Append the document sources
-    st.session_state.source.append({"question": question, "answer": answer, "document": doc_source})
+    # sync history สำหรับ backend (list of tuple)
+    backend_history = []
+    for msg in st.session_state.history:
+        if isinstance(msg, dict) and msg.get("role") == "user":
+            backend_history.append(("Human", msg.get("content", "")))
+        elif isinstance(msg, dict) and msg.get("role") == "assistant":
+            backend_history.append(("AI", msg.get("content", "")))
+    st.session_state.history = backend_history
 
-
-# Source documents
+# -------- Sources --------
 with st.expander("Source documents"):
     st.write(st.session_state.source)
